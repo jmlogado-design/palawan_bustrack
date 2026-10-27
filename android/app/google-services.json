@@ -1,0 +1,71 @@
+{
+  "project_info": {
+    "project_number": "205307952441",
+    "project_id": "palawan-bustrack",
+    "storage_bucket": "palawan-bustrack.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:205307952441:android:5d8523274cd115cfdd7ce8",
+        "android_client_info": {
+          "package_name": "com.palawan.bus_track"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "205307952441-3mi0bunb9nfu48hhjm0pdjojn2ubap53.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.palawan.bus_track",
+            "certificate_hash": "37dd45a00467197204dc983d1870aeca70f7e164"
+          }
+        },
+        {
+          "client_id": "205307952441-kmguo5k887o9ah9bud48ed1ddpg4gngo.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.palawan.bus_track",
+            "certificate_hash": "fedc0902144ae755c79264b8e656393a82555778"
+          }
+        },
+        {
+          "client_id": "205307952441-o8en6ek6lbtcs9juk2kgfrein0pt36b3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.palawan.bus_track",
+            "certificate_hash": "df9a2b3e006a82043928c24b9344d2f95b63cf71"
+          }
+        },
+        {
+          "client_id": "205307952441-ogls05okpc7o1adml53l3sdgjjio4ppj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.palawan.bus_track",
+            "certificate_hash": "009b0e657aacf665022693449995a2ee167fcef7"
+          }
+        },
+        {
+          "client_id": "205307952441-e3sip8342cu7fugm1ecjcbj912jnqhsd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDau8W0nEUXi_X97M84TWA1p_EYR5c60Gk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "205307952441-e3sip8342cu7fugm1ecjcbj912jnqhsd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
