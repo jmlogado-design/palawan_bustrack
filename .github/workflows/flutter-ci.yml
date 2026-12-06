@@ -7,17 +7,23 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Cancel superseded runs on the same branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze-and-test:
     name: Analyze & Test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -28,40 +34,78 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Show Flutter version
+      - name: Flutter version
         run: flutter --version
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Verify formatting
+      - name: Format check
         run: dart format --output=none --set-exit-if-changed lib test
         continue-on-error: true
 
+      # Reports problems as annotations, but does not fail the run yet.
+      # Flip continue-on-error to false once `flutter analyze` is clean locally.
       - name: Analyze
         run: flutter analyze
         continue-on-error: true
 
       - name: Run tests
-        run: flutter test
+        run: flutter test --reporter expanded
 
-      - name: Build web (smoke build)
-        run: flutter build web --release
-        continue-on-error: true
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: |
+            .dart_tool/test/
+          if-no-files-found: ignore
+          retention-days: 7
 
 
-  build-android:
-    name: Build APK
+  build-web:
+    name: Build Web
     runs-on: ubuntu-latest
     needs: analyze-and-test
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build web release
+        run: flutter build web --release
+
+      - name: Upload web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-release
+          path: build/web
+          retention-days: 14
+
+
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    needs: analyze-and-test
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -75,12 +119,12 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      # Debug build only: no signing keystore needed, so no secrets required.
-      # For a signed release AAB, see the release workflow notes in README.
+      # CI has no keystore, so a release build cannot be signed here.
+      # Debug builds need no credentials and still prove the app compiles.
       - name: Build debug APK
         run: flutter build apk --debug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
