@@ -118,9 +118,9 @@ class BusesTab extends StatelessWidget {
                     const SizedBox(height: 10),
 
                     // ---------- Stat chips ----------
-                    // Was a Row: on a 360 dp phone the departure chip pushed it
-                    // 14 px past the card edge (17 px on some devices). A Wrap
-                    // moves a chip to the next line instead of overflowing.
+                    // Was a Row: on a 360 dp phone an extra chip pushed it 14 px
+                    // past the card edge (17 px on some devices). A Wrap moves a
+                    // chip to the next line instead of overflowing.
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
@@ -130,12 +130,6 @@ class BusesTab extends StatelessWidget {
                           '${b.available}/${b.capacity}',
                           AppColors.success,
                         ),
-                        if (b.departureTime != null)
-                          _statChip(
-                            Icons.schedule,
-                            b.departureLabel,
-                            AppColors.primary,
-                          ),
                       ],
                     ),
                     const SizedBox(height: 10),

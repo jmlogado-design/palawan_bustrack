@@ -11,6 +11,12 @@
         tools:ignore="BackgroundLocationPolicy" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+
+    <!-- ROUND-16c: the GPS foreground service keeps the CPU awake while the bus
+         is live (enableWakeLock in location_service.dart). Without this line
+         Android throws "Neither user ... has android.permission.WAKE_LOCK" and
+         the position stream dies, freezing the bus icon. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.CAMERA"/>
@@ -44,20 +50,9 @@
             </intent-filter>
         </activity>
 
-        <!--
-          Google Maps key.
-
-          It is no longer hard-coded here. The value comes from
-          android/app/build.gradle.kts, which reads MAPS_API_KEY from
-          android/local.properties (recommended) and falls back to the key that
-          was previously written here, so nothing breaks either way.
-
-          A blank/placeholder value here is the #1 cause of "the map area shows
-          the Google logo but no tiles".
-        -->
         <meta-data
             android:name="com.google.android.geo.API_KEY"
-            android:value="${mapsApiKey}"/>
+            android:value="AIzaSyCdEIZVR3lbea8vn6WoTQcGe9aVVy4ceW8"/>
 
         <meta-data
             android:name="flutterEmbedding"

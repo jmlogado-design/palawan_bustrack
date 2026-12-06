@@ -33,7 +33,6 @@ class BusModel {
   final String nextStop;
   final bool tripActive;
   final DateTime? lastUpdated;
-  final DateTime? departureTime;
   final BusType busType;
   final double baseFare;
   final double terminalFee;
@@ -60,7 +59,6 @@ class BusModel {
     this.nextStop = 'Terminal',
     this.tripActive = false,
     this.lastUpdated,
-    this.departureTime,
     this.busType = BusType.ordinary,
     this.baseFare = 20.0,
     this.terminalFee = 50.0,
@@ -93,7 +91,6 @@ class BusModel {
     'nextStop': nextStop,
     'tripActive': tripActive,
     'lastUpdated': lastUpdated?.toIso8601String(),
-    'departureTime': departureTime?.toIso8601String(),
     'busType': busType.name,
     'baseFare': baseFare,
     'terminalFee': terminalFee,
@@ -122,9 +119,6 @@ class BusModel {
       lastUpdated: m['lastUpdated'] != null
           ? DateTime.tryParse(m['lastUpdated'])
           : null,
-      departureTime: m['departureTime'] != null
-          ? DateTime.tryParse(m['departureTime'])
-          : null,
       busType: type,
       baseFare: (m['baseFare'] ?? type.baseFare).toDouble(),
       terminalFee: (m['terminalFee'] ?? type.terminalFee).toDouble(),
@@ -145,7 +139,6 @@ class BusModel {
     String? driverUid,
     bool? tripActive,
     DateTime? lastUpdated,
-    DateTime? departureTime,
     BusType? busType,
     double? baseFare,
     double? terminalFee,
@@ -172,7 +165,6 @@ class BusModel {
         nextStop: nextStop ?? this.nextStop,
         tripActive: tripActive ?? this.tripActive,
         lastUpdated: lastUpdated ?? this.lastUpdated,
-        departureTime: departureTime ?? this.departureTime,
         busType: busType ?? this.busType,
         baseFare: baseFare ?? this.baseFare,
         terminalFee: terminalFee ?? this.terminalFee,
@@ -233,19 +225,6 @@ class BusModel {
     return SeatStatus.available;
   }
 
-  /// Human-readable departure time.
-  String get departureLabel {
-    if (departureTime == null) return 'Not set';
-    final months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-    ];
-    final m = months[departureTime!.month - 1];
-    final h = departureTime!.hour % 12 == 0 ? 12 : departureTime!.hour % 12;
-    final ampm = departureTime!.hour >= 12 ? 'PM' : 'AM';
-    final min = departureTime!.minute.toString().padLeft(2, '0');
-    return '$m ${departureTime!.day} · $h:$min $ampm';
-  }
 }
 
 enum SeatStatus { available, limited, full }

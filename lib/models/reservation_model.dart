@@ -13,7 +13,6 @@ class ReservationModel {
   final double fare;
   final double distanceKm;
   final DateTime timestamp;
-  final DateTime? departureTime;
   final bool cancelled;
   final bool driverAccepted;
 
@@ -32,7 +31,6 @@ class ReservationModel {
     required this.fare,
     this.distanceKm = 0.0,
     required this.timestamp,
-    this.departureTime,
     this.cancelled = false,
     this.driverAccepted = false,
   });
@@ -52,7 +50,6 @@ class ReservationModel {
     'fare': fare,
     'distanceKm': distanceKm,
     'timestamp': timestamp.toIso8601String(),
-    'departureTime': departureTime?.toIso8601String(),
     'cancelled': cancelled,
     'driverAccepted': driverAccepted,
   };
@@ -75,9 +72,6 @@ class ReservationModel {
         fare: (m['fare'] ?? 0).toDouble(),
         distanceKm: (m['distanceKm'] ?? 0).toDouble(),
         timestamp: DateTime.tryParse(m['timestamp'] ?? '') ?? DateTime.now(),
-        departureTime: m['departureTime'] != null
-            ? DateTime.tryParse(m['departureTime'])
-            : null,
         cancelled: m['cancelled'] ?? false,
         driverAccepted: m['driverAccepted'] ?? false,
       );

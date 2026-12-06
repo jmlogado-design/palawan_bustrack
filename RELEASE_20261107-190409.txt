@@ -1,0 +1,21 @@
+﻿PALAWAN BUSTRACK - ADMIN WEB RELEASE
+====================================
+built      : 2026-11-07 19:04:09
+project    : C:\dev\palawan_bustrack
+package    : bus_track
+flutter    : C:\src\flutter\bin\flutter.bat
+output     : C:\dev\palawan_bustrack\build\web
+files      : 50
+size       : 41.8 MB
+archive    : C:\dev\palawan_bustrack\admin_web_release_20261107-190409.zip
+firebase   : palawan-bustrack
+hosting    : https://palawan-bustrack.web.app
+
+to serve locally on the allowed port:
+  powershell -ExecutionPolicy Bypass -File RELEASE_ADMIN_WEB.ps1 -Serve
+  then open http://localhost:8080/
+
+to deploy:
+  firebase deploy --only hosting
+
+remember: sign in with an account whose role is admin

@@ -322,6 +322,46 @@ class FirestoreService {
         s.docs.map((d) => ReservationModel.fromMap(d.data())).toList());
   }
 
+  /// ROUND-38 — index-free reservations stream for the crew's Bookings tab.
+  ///
+  /// [streamReservationsForBus] asks Firestore for
+  ///     where busId == X  AND  cancelled == false  ORDER BY timestamp DESC
+  /// That needs a composite index, and an ORDER BY on a field that a document
+  /// does not carry makes Firestore skip that document entirely. Both failures
+  /// reach the screen as the same thing: "No bookings yet", with no error.
+  ///
+  /// This query asks for ONE field - nothing to index, no document to lose -
+  /// and the filtering and the ordering happen on the device. It is what the
+  /// driver's Bookings tab uses.
+  Stream<List<ReservationModel>> streamCrewReservations(String busId) {
+    final id = busId.trim();
+    if (id.isEmpty) {
+      return Stream<List<ReservationModel>>.value(const <ReservationModel>[]);
+    }
+    return _db
+        .collection('reservations')
+        .where('busId', isEqualTo: id)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs.map((d) {
+        final data = <String, dynamic>{...d.data()};
+        // Older documents were written without the 'id' field; the document id
+        // is authoritative, so use it when the field is missing.
+        if ((data['id'] ?? '').toString().isEmpty) data['id'] = d.id;
+        return ReservationModel.fromMap(data);
+      }).where((r) => !r.cancelled).toList();
+
+      // Newest first. A document with a missing timestamp goes last instead of
+      // disappearing.
+      list.sort((a, b) {
+        final at = a.timestamp;
+        final bt = b.timestamp;
+        return bt.compareTo(at);
+      });
+      return list;
+    });
+  }
+
   /// Audit Fix: Atomic Booking to prevent double-booking race conditions.
   Future<bool> createReservation(ReservationModel r) async {
     try {

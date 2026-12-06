@@ -138,6 +138,19 @@ Future<bool> termsAcceptedFor(String uid) async {
   }
 }
 
+/// Records that [uid] accepted the current terms version.
+///
+/// Round 16: also used by the login-time gate (lib/screens/terms_gate_screen.dart)
+/// so both entry points write exactly the same keys - the Settings tab then shows
+/// the acceptance as already done.
+Future<void> saveTermsAcceptance(String uid) async {
+  if (uid.isEmpty) return;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(termsKey(uid), AppInfo.termsVersion);
+  await prefs.setString(
+      termsAcceptedAtKey(uid), DateTime.now().toIso8601String());
+}
+
 class LegalScreen extends StatefulWidget {
   const LegalScreen({
     super.key,

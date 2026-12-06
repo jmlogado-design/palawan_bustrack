@@ -51,19 +51,34 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
   final String? photoUrl;
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 8);
+  // ROUND 21: the header used to be kToolbarHeight + 8 (64 px) tall with 8 px of
+  // padding on both sides, which left an empty strip above and below the title.
+  // It is now a slim 56 px ribbon - still comfortable to tap, no dead space.
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(bottom: BorderSide(color: AppColors.divider)),
+      // ROUND 21: the header is a light card in the same blue/teal family as
+      // the login screen, rounded at the bottom and lifted by a soft shadow.
+      // A rounded edge + shadow replaces the old hard 1px divider line.
+      decoration: BoxDecoration(
+        // 88% opaque: the blue/teal of the body gradient glows softly through
+        // the header, the same way the login card floats on that gradient.
+        color: AppColors.surface.withValues(alpha: 0.88),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primaryDeep.withValues(alpha: 0.10),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+          padding: const EdgeInsets.fromLTRB(14, 4, 12, 4),
           child: Row(
             children: [
               Expanded(

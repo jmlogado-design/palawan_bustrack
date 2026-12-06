@@ -49,7 +49,7 @@ class DriverTicketScreen extends StatelessWidget {
                     Row(
                       children: [
                         const Icon(Icons.person,
-                            color: AppColors.surface, size: 20),
+                            color: Colors.white, size: 20),
                         const SizedBox(width: 8),
                         const Text(
                           'Passenger Ticket',
@@ -72,7 +72,7 @@ class DriverTicketScreen extends StatelessWidget {
                           child: Text(
                             r.driverAccepted ? 'ACCEPTED' : 'PENDING',
                             style: const TextStyle(
-                              color: AppColors.surface,
+                              color: Colors.white,
                               fontSize: 10,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.5,
@@ -85,7 +85,7 @@ class DriverTicketScreen extends StatelessWidget {
                     Text(
                       r.passengerName,
                       style: const TextStyle(
-                        color: AppColors.surface,
+                        color: Colors.white,
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
                       ),

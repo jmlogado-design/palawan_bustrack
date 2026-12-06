@@ -15,16 +15,30 @@ class AppColors {
   // ---------- Light surfaces ----------
   static const Color bgLight      = Color(0xFFEAF4FA);
   static const Color bgLight2     = Color(0xFFD6EAF5);
-  static const Color surface      = Color(0xFFFFFFFF);
-  static const Color surfaceSoft  = Color(0xFFF4F9FC);
-  static const Color surfaceLight = Color(0xFFF0F7FB);
-  static const Color border       = Color(0xFFD6E5EF);
-  static const Color divider      = Color(0xFFE3EEF5);
+  // ROUND 23 - SWAPPED. The colour lives in the BACKGROUND now: a dominant,
+  // fully saturated blue -> turquoise sheet with no pale fade-out. The light
+  // wash that used to BE the background has moved INTO the containers - a card
+  // is the old pale background colour (#E4F2FB) at 90%, floating on the strong
+  // one. 90% keeps a card clearly lighter than the sheet behind it while still
+  // picking up a little of the colour it sits on.
+  static const Color surface      = Color(0xE6E4F2FB);
+
+  /// The opaque twin of [surface], for the few places that MUST NOT be see
+  /// through: dialogs, bottom sheets, snack bars and the cards that float on
+  /// top of the Google map (a map behind the text would fight the text).
+  static const Color surfaceSolid = Color(0xFFE4F2FB);
+  static const Color surfaceSoft  = Color(0xFFDCEFF9);
+  static const Color surfaceLight = Color(0xFFE8F5FC);
+  static const Color border       = Color(0xFFBEDFF0);
+  static const Color divider      = Color(0xFFD9ECF6);
 
   // ---------- Text ----------
-  static const Color textPrimary   = Color(0xFF22272B);
-  static const Color textSecondary = Color(0xFF5A6B75);
-  static const Color textMuted     = Color(0xFF95A5B0);
+  // ROUND 23: each text colour now has to clear WCAG AA on the saturated
+  // SHEET as well as on the pale cards. These inks do both - measured across
+  // all five gradient stops in test/round23_test.dart.
+  static const Color textPrimary   = Color(0xFF10222B);
+  static const Color textSecondary = Color(0xFF1B3C48);
+  static const Color textMuted     = Color(0xFF23434F);
 
   // ---------- Status colors ----------
   static const Color success = Color(0xFF10B981);
@@ -51,6 +65,38 @@ class AppGradients {
     colors: [Color(0xFF079CE8), Color(0xFF55C6D0), Color(0xFF8DD9CF)],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
+  );
+
+  /// ROUND 23 - THE BACKGROUND IS THE DESIGN NOW.
+  ///
+  /// A fully saturated blue -> turquoise -> aqua sheet that runs edge to edge
+  /// and NEVER fades out to a pale wash (that wash lives inside the cards now).
+  /// Only the first 6% is a darker blue, and that part is hidden behind the app
+  /// header - no text is ever printed on it.
+  static const LinearGradient body = LinearGradient(
+    colors: [
+      Color(0xFF0E9BD8),
+      Color(0xFF2FBCC8),
+      Color(0xFF45C4CE),
+      Color(0xFF5FCBD2),
+      Color(0xFF7ED6D9),
+    ],
+    stops: [0.0, 0.06, 0.45, 0.78, 1.0],
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+  );
+
+  /// Two soft light patches laid over [body] for depth - the same organic
+  /// lighting the reference design has, without an image asset.
+  static const RadialGradient bodyGlow = RadialGradient(
+    center: Alignment(-0.9, 0.95),
+    radius: 0.9,
+    colors: [Color(0x4DFFFFFF), Color(0x00FFFFFF)],
+  );
+  static const RadialGradient bodyShade = RadialGradient(
+    center: Alignment(0.95, -0.7),
+    radius: 0.95,
+    colors: [Color(0x2E00607A), Color(0x0000607A)],
   );
 
   static const LinearGradient surface = LinearGradient(
@@ -122,10 +168,10 @@ class AppSpacing {
   static const double xl = 24;
   static const double xxl = 32;
 
-  static const double radiusSm = 12;
-  static const double radiusMd = 18;
-  static const double radiusLg = 24;
-  static const double radiusXl = 32;
+  static const double radiusSm = 14;
+  static const double radiusMd = 20;
+  static const double radiusLg = 26;
+  static const double radiusXl = 34;
 }
 
 const double kBaseFare = 20.0;
@@ -141,7 +187,7 @@ final ThemeData appTheme = ThemeData(
   colorScheme: const ColorScheme.light(
     primary: AppColors.primary,
     secondary: AppColors.teal,
-    surface: AppColors.surface,
+    surface: AppColors.surfaceSolid,
     error: AppColors.danger,
     onPrimary: Colors.white,
     onSecondary: Colors.white,
@@ -241,12 +287,12 @@ final ThemeData appTheme = ThemeData(
     elevation: 0,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-      side: const BorderSide(color: AppColors.border, width: 1),
+      side: BorderSide(color: AppColors.border.withValues(alpha: 0.85), width: 1),
     ),
     margin: EdgeInsets.zero,
   ),
   dialogTheme: DialogThemeData(
-    backgroundColor: AppColors.surface,
+    backgroundColor: AppColors.surfaceSolid,
     surfaceTintColor: Colors.transparent,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
@@ -255,9 +301,9 @@ final ThemeData appTheme = ThemeData(
     contentTextStyle: AppText.body,
   ),
   bottomSheetTheme: const BottomSheetThemeData(
-    backgroundColor: AppColors.surface,
+    backgroundColor: AppColors.surfaceSolid,
     surfaceTintColor: Colors.transparent,
-    modalBackgroundColor: AppColors.surface,
+    modalBackgroundColor: AppColors.surfaceSolid,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
@@ -282,7 +328,7 @@ final ThemeData appTheme = ThemeData(
   ),
   dividerTheme: const DividerThemeData(color: AppColors.divider, thickness: 1, space: 1),
   snackBarTheme: SnackBarThemeData(
-    backgroundColor: AppColors.surface,
+    backgroundColor: AppColors.surfaceSolid,
     contentTextStyle: const TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.w600),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusMd)),
     behavior: SnackBarBehavior.floating,
@@ -297,7 +343,7 @@ final ThemeData appTheme = ThemeData(
     selectedColor: AppColors.primary,
     disabledColor: AppColors.surfaceLight,
     labelStyle: const TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-    secondaryLabelStyle: const TextStyle(color: AppColors.surface, fontSize: 12, fontWeight: FontWeight.w700),
+    secondaryLabelStyle: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(20),
       side: const BorderSide(color: AppColors.border),

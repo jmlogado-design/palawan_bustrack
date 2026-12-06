@@ -1,122 +1,105 @@
-<!DOCTYPE html><html><<meta name="google-signin-client_id" content="205307952441-e3sip8342cu7fugm1ecjcbj912jnqhsd.apps.googleusercontent.com">>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
+<!DOCTYPE html>
+<!--
+  web/index.html  —  round 27  (the DESKTOP / admin monitoring build)
 
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
+  WHAT THIS FILE IS
+  -----------------------------------------------------------------------------
+  Flutter's web bootstrap. `flutter build web` renders the whole app into the
+  <body> of this page, and this page is where the two things a desktop build
+  needs are declared:
 
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+  1. GOOGLE MAPS JAVASCRIPT API  (the <script> tag below)
+     google_maps_flutter has an Android, an iOS and a WEB implementation, but no
+     Windows/macOS/Linux one. On the web build the map widget is drawn by the
+     Maps JavaScript API, which has to be loaded by THIS page before the app
+     starts. That is why the map appears on the laptop: same Dart widget, same
+     Firestore data, different renderer.
 
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
+     Replace YOUR_MAPS_API_KEY_HERE with the browser key described in
+     README_27.txt. In Google Cloud Console that key needs:
+        * "Maps JavaScript API" enabled (APIs & Services > Library)
+        * an HTTP-referrer restriction, e.g.  localhost:8080/*  and
+          YOUR-PROJECT.web.app/*   (do NOT reuse the Android key: that one is
+          restricted by package name + SHA-1 and will be rejected in a browser)
+
+  2. THE ADMIN CONSOLE IDENTITY
+     Title, theme colour and manifest, so the window and the installed app look
+     like a monitoring console and not like a phone app.
+
+  NOTHING ELSE CHANGED. The Android build does not read this file at all.
+-->
+<html>
+<head>
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Palawan BusTrack — admin monitoring console">
+  <meta name="theme-color" content="#0E9BD8">
 
-  <!-- iOS meta tags & icons -->
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="bus_track">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png">
+  <title>Palawan BusTrack — Admin Console</title>
 
-  <title>bus_track</title>
-  <link rel="manifest" href="manifest.json">
-  
-  
-  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
-  
-  
-  <style id="splash-screen-style">
-    html {
-      height: 100%
-    }
+  <!-- ── Google Maps for the web build ────────────────────────────────────
+       Load BEFORE flutter_bootstrap.js so window.google.maps exists by the
+       time the Map tab builds its first map. -->
+  <script
+    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBDFmqYXki7hgtDsypDGCEwNeLyb8nhLeo&v=weekly&libraries=marker"
+    async
+    defer></script>
 
-    body {
+  <style>
+    /* The shell background, so there is no white flash before Flutter starts. */
+    html, body {
       margin: 0;
-      min-height: 100%;
-      background-color: #0F172A;
-          background-size: 100% 100%;
+      padding: 0;
+      height: 100%;
+      background: #0E9BD8;
+      background-image: linear-gradient(160deg, #0E9BD8 0%, #2FBCC8 45%, #5FCBD2 75%, #7ED6D9 100%);
+      overflow: hidden;
     }
-
-    .center {
-      margin: 0;
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      -ms-transform: translate(-50%, -50%);
-      transform: translate(-50%, -50%);
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #ffffff;
+      letter-spacing: .02em;
     }
-
-    .contain {
-      display:block;
-      width:100%; height:100%;
-      object-fit: contain;
+    #loading .dot {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, .35);
+      border-top-color: #ffffff;
+      animation: spin 900ms linear infinite;
     }
-
-    .stretch {
-      display:block;
-      width:100%; height:100%;
-    }
-
-    .cover {
-      display:block;
-      width:100%; height:100%;
-      object-fit: cover;
-    }
-
-    .bottom {
-      position: absolute;
-      bottom: 0;
-      left: 50%;
-      -ms-transform: translate(-50%, 0);
-      transform: translate(-50%, 0);
-    }
-
-    .bottomLeft {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-    }
-
-    .bottomRight {
-      position: absolute;
-      bottom: 0;
-      right: 0;
-    }
+    #loading .label { font-size: 13px; opacity: .9; }
+    @keyframes spin { to { transform: rotate(360deg); } }
   </style>
-  <script id="splash-screen-script">
-    function removeSplashFromWeb() {
-      document.getElementById("splash")?.remove();
-      document.getElementById("splash-branding")?.remove();
-      document.body.style.background = "transparent";
-    }
-  </script>
 </head>
 <body>
-  <picture id="splash">
-      <source srcset="splash/img/light-1x.png 1x, splash/img/light-2x.png 2x, splash/img/light-3x.png 3x, splash/img/light-4x.png 4x" media="(prefers-color-scheme: light)">
-      <source srcset="splash/img/dark-1x.png 1x, splash/img/dark-2x.png 2x, splash/img/dark-3x.png 3x, splash/img/dark-4x.png 4x" media="(prefers-color-scheme: dark)">
-      <img class="center" aria-hidden="true" src="splash/img/light-1x.png" alt="">
-  </picture>
-  
-  
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="loading">
+    <div class="dot"></div>
+    <div class="label">Loading the Palawan BusTrack admin console…</div>
+  </div>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
-  <script src="flutter_bootstrap.js" async=""></script>
+  <script src="flutter_bootstrap.js" async></script>
 
-
-</body></html>
+  <script>
+    // Remove the splash as soon as Flutter has painted its first frame.
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('loading');
+      if (el) el.remove();
+    });
+  </script>
+</body>
+</html>

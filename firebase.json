@@ -1,1 +1,36 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"palawan-bustrack","appId":"1:205307952441:android:5d8523274cd115cfdd7ce8","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"palawan-bustrack","configurations":{"android":"1:205307952441:android:5d8523274cd115cfdd7ce8","web":"1:205307952441:web:f4b56137230f346cdd7ce8"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "palawan-bustrack",
+          "appId": "1:205307952441:android:5d8523274cd115cfdd7ce8",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "palawan-bustrack",
+          "configurations": {
+            "android": "1:205307952441:android:5d8523274cd115cfdd7ce8",
+            "web": "1:205307952441:web:f4b56137230f346cdd7ce8"
+          }
+        }
+      }
+    }
+  },
+  "hosting": {
+    "public": "build\\web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

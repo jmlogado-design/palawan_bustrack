@@ -8,6 +8,7 @@ import '../../services/fare_service.dart';
 import '../../services/firestore_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/palawan_routes.dart';
+import '../../widgets/barangay_picker.dart';
 import '../../widgets/bus_card.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/stat_card.dart';
@@ -275,7 +276,6 @@ class _DashboardTabState extends State<DashboardTab> {
     String type = 'regular';
     bool submitting = false;
 
-    final routeBarangays = PalawanRoutes.orderedBarangays(_selectedRoute);
 
     double? fareOf() {
       if (fromBarangay == null || toBarangay == null) return null;
@@ -352,35 +352,6 @@ class _DashboardTabState extends State<DashboardTab> {
                   ),
                   const SizedBox(height: 8),
 
-                  if (bus.departureTime != null) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: AppColors.skyBlue.withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color: AppColors.primary.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.schedule,
-                              size: 18, color: AppColors.primary),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Departure: ${bus.departureLabel}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primaryDeep,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-
                   const Text('Seats',
                       style: TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
@@ -426,47 +397,36 @@ class _DashboardTabState extends State<DashboardTab> {
                           fontWeight: FontWeight.w800,
                           color: AppColors.textPrimary)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    initialValue: fromBarangay,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      hintText: 'Select origin barangay',
-                      prefixIcon: Icon(Icons.flight_takeoff),
-                    ),
-                    items: routeBarangays
-                        .map((b) => DropdownMenuItem(
-                      value: b,
-                      child: Text(b,
-                          overflow: TextOverflow.ellipsis),
-                    ))
-                        .toList(),
-                    onChanged: (v) =>
-                        setSheetState(() => fromBarangay = v),
+                  // ROUND-19: barangays are grouped by MUNICIPALITY now.
+                  // Same barangay list as before - nothing added - but a
+                  // passenger picks the municipality heading first instead of
+                  // scrolling 60+ mixed names.
+                  BarangayField(
+                    label: 'From',
+                    icon: Icons.flight_takeoff,
+                    hint: 'Select origin barangay',
+                    direction: _selectedRoute,
+                    selected: fromBarangay,
+                    exclude: toBarangay,
+                    onChanged: (v) => setSheetState(() {
+                      fromBarangay = v;
+                      // Picking the far end first would leave From == To.
+                      if (toBarangay == v) toBarangay = null;
+                    }),
                   ),
                   const SizedBox(height: 12),
 
-                  const Text('To',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary)),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    initialValue: toBarangay,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      hintText: 'Select destination barangay',
-                      prefixIcon: Icon(Icons.flight_land),
-                    ),
-                    items: routeBarangays
-                        .map((b) => DropdownMenuItem(
-                      value: b,
-                      child: Text(b,
-                          overflow: TextOverflow.ellipsis),
-                    ))
-                        .toList(),
-                    onChanged: (v) =>
-                        setSheetState(() => toBarangay = v),
+                  BarangayField(
+                    label: 'To',
+                    icon: Icons.flight_land,
+                    hint: 'Select destination barangay',
+                    direction: _selectedRoute,
+                    selected: toBarangay,
+                    exclude: fromBarangay,
+                    onChanged: (v) => setSheetState(() {
+                      toBarangay = v;
+                      if (fromBarangay == v) fromBarangay = null;
+                    }),
                   ),
                   const SizedBox(height: 12),
 
@@ -661,7 +621,6 @@ class _DashboardTabState extends State<DashboardTab> {
                           fare: fare,
                           distanceKm: dist ?? 0.0,
                           timestamp: DateTime.now(),
-                          departureTime: bus.departureTime,
                         );
 
                         final ok = await _svc
@@ -815,11 +774,6 @@ class _DashboardTabState extends State<DashboardTab> {
                       const SizedBox(height: 12),
                       _row(Icons.payments_outlined, 'Fare',
                           '₱${r.fare.toStringAsFixed(2)}'),
-                      if (r.departureTime != null) ...[
-                        const SizedBox(height: 12),
-                        _row(Icons.schedule, 'Departure',
-                            _formatTime(r.departureTime!)),
-                      ],
                       const SizedBox(height: 20),
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -905,17 +859,6 @@ class _DashboardTabState extends State<DashboardTab> {
     );
   }
 
-  String _formatTime(DateTime dt) {
-    final months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-    ];
-    final m = months[dt.month - 1];
-    final h = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    final ampm = dt.hour >= 12 ? 'PM' : 'AM';
-    final min = dt.minute.toString().padLeft(2, '0');
-    return '$m ${dt.day}, ${dt.year} · $h:$min $ampm';
-  }
 }
 
 /// The small uppercase heading that groups a block of the dashboard.

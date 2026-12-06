@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_model.dart';
 import 'firestore_service.dart';
 import 'location_service.dart';
+import 'trip_broadcast.dart';
 import 'offline_cache.dart';
 import 'passenger_location_service.dart';
 
@@ -219,6 +220,8 @@ class AuthService {
     //    keeps publishing positions and another bus looks like it is standing
     //    at the same place.
     LocationService.stopAll();
+    TripBroadcast.stop(); // ROUND-17: the live trip outlives screens, so
+    // signing out has to end it explicitly.
     // 2. Throw away cached buses, whichever account wrote them, and drop the
     //    shared Firestore bus listener so the next account starts clean.
     await OfflineCache.clearAll();

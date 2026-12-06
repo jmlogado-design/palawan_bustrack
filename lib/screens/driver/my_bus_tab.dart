@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../models/bus_model.dart';
@@ -5,6 +7,7 @@ import '../../models/bus_type.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/location_service.dart';
+import '../../services/trip_broadcast.dart';
 import '../../utils/constants.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/empty_state.dart';
@@ -32,46 +35,29 @@ class _MyBusTabState extends State<MyBusTab> {
   /// "Hosting view in view hierarchy for platform view: 0..53" log.
   late final Stream<List<BusModel>> _busStream = _svc.streamBuses();
   BusModel? _currentBus;
-  int _updateCount = 0;
+
+  /// ROUND-17: the trip itself lives in TripBroadcast, NOT in this widget.
+  /// dispose() used to call _loc.stopTrip(), and because driver_home builds its
+  /// body as `tabs[_index]`, opening Bookings or Live Map disposed this tab and
+  /// silently killed the GPS broadcast - the bus then froze until "Go Live" was
+  /// pressed again. Nothing here stops the trip any more: only "Go Offline",
+  /// sign-out, or losing the bus assignment does.
+  Timer? _ticker;
+  String? _resumedFor;
+
+  @override
+  void initState() {
+    super.initState();
+    // Keeps the "GPS 3 s ago" text honest while the tab is open.
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && TripBroadcast.isLive) setState(() {});
+    });
+  }
 
   @override
   void dispose() {
-    _loc.stopTrip();
+    _ticker?.cancel();
     super.dispose();
-  }
-
-  Future<TimeOfDay?> _pickTime({TimeOfDay? initial}) async {
-    return showTimePicker(
-      context: context,
-      initialTime: initial ?? TimeOfDay.now(),
-      helpText: 'SELECT DEPARTURE TIME',
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          timePickerTheme: const TimePickerThemeData(
-            backgroundColor: AppColors.surface,
-            hourMinuteColor: AppColors.surfaceLight,
-            hourMinuteTextColor: AppColors.textPrimary,
-            dialBackgroundColor: AppColors.surfaceLight,
-            dialHandColor: AppColors.primary,
-            dialTextColor: AppColors.textPrimary,
-            entryModeIconColor: AppColors.primary,
-            helpTextStyle: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600),
-          ),
-          textButtonTheme: TextButtonThemeData(
-            style: TextButton.styleFrom(foregroundColor: AppColors.primary),
-          ),
-        ),
-        child: child!,
-      ),
-    );
-  }
-
-  DateTime _combineNowWithTime(TimeOfDay time) {
-    final now = DateTime.now();
-    return DateTime(now.year, now.month, now.day, time.hour, time.minute);
   }
 
   /// Refuses to write to a bus that is not this account's.
@@ -97,15 +83,6 @@ class _MyBusTabState extends State<MyBusTab> {
       return;
     }
 
-    final pickedTime = await _pickTime(
-      initial: _currentBus!.departureTime != null
-          ? TimeOfDay.fromDateTime(_currentBus!.departureTime!)
-          : null,
-    );
-    if (pickedTime == null) return;
-
-    final departure = _combineNowWithTime(pickedTime);
-
     final granted = await _loc.ensurePermission();
     if (!granted) {
       if (mounted) {
@@ -116,64 +93,25 @@ class _MyBusTabState extends State<MyBusTab> {
       return;
     }
 
-    final busId = _currentBus!.id;
+    final bus = _currentBus!;
 
-    // ---- Publish the REAL position FIRST -------------------------------------
-    // Before this fix the app only wrote `tripActive: true` here and waited for
-    // the 15-second location stream to produce its first event. Until that
-    // event arrived the bus document had no lat/lon at all, so the map fell
-    // back to its Puerto Princesa default - that is why every driver looked
-    // parked in PPC. Now we ask for one position up front and store it.
-    final fix = await _loc.getCurrentPosition();
-
-    if (fix != null) {
-      await _svc.updateBusLocation(
-        busId,
-        fix.latitude,
-        fix.longitude,
-        heading: fix.heading,
-        speed: fix.speed * 3.6,
-      );
-    }
-
-    await _svc.updateBus(_currentBus!.copyWith(
-      tripActive: true,
-      departureTime: departure,
-      lastUpdated: DateTime.now(),
-      // Only attach coordinates when we actually have them; copyWith marks the
-      // model as having a fix at the same time.
-      lat: fix?.latitude,
-      lon: fix?.longitude,
-    ));
-
-    // Stream keeps the position fresh from here on. `pushImmediately: false`
-    // because we just published a position above.
-    _loc.startTrip(
-      pushImmediately: false,
-      onUpdate: (pos) async {
-        await _svc.updateBusLocation(
-          busId,
-          pos.latitude,
-          pos.longitude,
-          heading: pos.heading,
-          speed: pos.speed * 3.6,
-        );
-        if (mounted) setState(() => _updateCount++);
-      },
-      onError: (e) => debugPrint('Location error: $e'),
-    );
+    // ROUND-17: ONE call owns the whole trip from here on - first position,
+    // `tripActive: true`, then a write every 100 m / 15 s for as long as the
+    // trip is live, even while the crew is on another tab.
+    await TripBroadcast.start(bus: bus, service: _svc);
+    _resumedFor = bus.id;
 
     if (mounted) {
       setState(() {});
-      if (fix == null) {
-        // Honest message instead of a silent placeholder pin.
+      final st = TripBroadcast.status.value;
+      if (st.lastPublishAt == null) {
         ToastHelper.show(
             context,
-            'Trip started · waiting for GPS fix. Move near an open area.',
+            'Trip started · waiting for a GPS fix. Move near an open area.',
             type: ToastType.warning);
       } else {
-        ToastHelper.show(
-            context, 'Trip started · Departure at ${_formatTime(departure)}',
+        ToastHelper.show(context,
+            'You are live · passengers can see this bus now',
             type: ToastType.success);
       }
     }
@@ -183,50 +121,31 @@ class _MyBusTabState extends State<MyBusTab> {
     if (_currentBus != null && !_ownsCurrentBus()) return;
     final confirm = await showConfirmDialog(
       context,
-      title: 'End trip?',
+      title: 'Go offline?',
       message:
-      'The bus will stop broadcasting location. Passengers will no longer see live position.',
-      confirmLabel: 'End Trip',
+      'The bus will stop broadcasting location. Passengers will no longer see '
+          'its live position.',
+      confirmLabel: 'Go Offline',
       confirmColor: AppColors.danger,
       icon: Icons.stop_circle,
     );
     if (!confirm) return;
 
+    // Stop the app-wide broadcast BEFORE clearing the flag, so the auto-resume
+    // below cannot switch it straight back on while Firebase catches up.
+    TripBroadcast.stop();
     _loc.stopTrip();
+    _resumedFor = null;
     if (_currentBus != null) {
       await _svc.updateBus(_currentBus!.copyWith(tripActive: false));
     }
     if (mounted) {
-      setState(() => _updateCount = 0);
-      ToastHelper.show(context, 'Trip ended', type: ToastType.warning);
-    }
-  }
-
-  Future<void> _editDepartureTime() async {
-    if (_currentBus != null && !_ownsCurrentBus()) return;
-    if (_currentBus == null) return;
-    final picked = await _pickTime(
-      initial: _currentBus!.departureTime != null
-          ? TimeOfDay.fromDateTime(_currentBus!.departureTime!)
-          : null,
-    );
-    if (picked == null) return;
-    final newTime = _combineNowWithTime(picked);
-    await _svc.updateBus(_currentBus!.copyWith(departureTime: newTime));
-    if (mounted) {
       setState(() {});
-      ToastHelper.show(context,
-          'Departure time updated: ${_formatTime(newTime)}',
-          type: ToastType.success);
+      ToastHelper.show(context, 'You are offline - passengers can no longer see this bus',
+          type: ToastType.warning);
     }
   }
 
-  String _formatTime(DateTime dt) {
-    final h = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    final ampm = dt.hour >= 12 ? 'PM' : 'AM';
-    final min = dt.minute.toString().padLeft(2, '0');
-    return '$h:$min $ampm';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -256,7 +175,24 @@ class _MyBusTabState extends State<MyBusTab> {
 
         _currentBus = myBus.first;
         final bus = _currentBus!;
-        final tracking = _loc.isTracking || bus.tripActive;
+
+        // ROUND-17: if this bus is still flagged live (app restarted, tab
+        // rebuilt, crew came back from another screen), re-attach instead of
+        // silently not broadcasting.
+        if (bus.tripActive &&
+            _ownsCurrentBus() &&
+            !TripBroadcast.isLive &&
+            TripBroadcast.mayAutoResume &&
+            _resumedFor != bus.id) {
+          _resumedFor = bus.id;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            TripBroadcast.start(bus: bus, service: _svc).catchError((Object e) {
+              debugPrint('Auto-resume failed: $e');
+            });
+          });
+        }
+
+        final tracking = TripBroadcast.isLive || _loc.isTracking || bus.tripActive;
 
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -363,78 +299,10 @@ class _MyBusTabState extends State<MyBusTab> {
                       _pill(bus.nextStop, 'Next Stop'),
                     ],
                   ),
-                  if (tracking && _updateCount > 0) ...[
+                  if (tracking) ...[
                     const SizedBox(height: 12),
-                    Text(
-                      '$_updateCount updates sent',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
+                    const _LiveStrip(),
                   ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // ---------- Departure time card ----------
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.schedule,
-                        color: AppColors.primary, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Departure Time',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          bus.departureTime != null
-                              ? _formatTime(bus.departureTime!)
-                              : 'Not set',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: bus.departureTime != null
-                                ? AppColors.textPrimary
-                                : AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: _editDepartureTime,
-                    icon: const Icon(Icons.edit, size: 16),
-                    label: Text(
-                        bus.departureTime != null ? 'Change' : 'Set'),
-                    style:
-                    TextButton.styleFrom(foregroundColor: AppColors.primary),
-                  ),
                 ],
               ),
             ),
@@ -481,7 +349,8 @@ class _MyBusTabState extends State<MyBusTab> {
                 icon: Icon(tracking ? Icons.stop_circle : Icons.play_circle,
                     size: 22),
                 label: Text(
-                  tracking ? 'Stop Trip' : 'Start Trip',
+                  // ROUND-15: the words the crew actually use. One tap = live.
+                  tracking ? 'Go Offline' : 'Go Live',
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w700),
                 ),
@@ -500,7 +369,8 @@ class _MyBusTabState extends State<MyBusTab> {
               const Padding(
                 padding: EdgeInsets.only(top: 8),
                 child: Text(
-                  'Broadcasting GPS location every 15 seconds',
+                  'Following the bus: a new position every 100 m or 15 s, '
+                  'even on other tabs',
                   style: TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 12,
@@ -663,5 +533,60 @@ class _MyBusTabState extends State<MyBusTab> {
             type: ToastType.success);
       }
     }
+  }
+}
+/// ROUND-17: the crew can SEE that the phone is publishing, instead of guessing
+/// whether "Go Live" worked. Shows the write count, GPS freshness and metres
+/// since the last write.
+class _LiveStrip extends StatelessWidget {
+  const _LiveStrip();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TripStatus>(
+      valueListenable: TripBroadcast.status,
+      builder: (context, st, _) {
+        final fixAt = st.lastFixAt;
+        final age = fixAt == null ? null : DateTime.now().difference(fixAt);
+        final metres = st.metres.round();
+        final parts = <String>[
+          '${st.publishes} update${st.publishes == 1 ? '' : 's'} sent',
+          '$metres m since last',
+          if (age != null) 'GPS ${age.inSeconds}s ago',
+          if (!st.wakeLock || LocationService.wakeLockRefused.value)
+            'wake lock off',
+        ];
+        final bad = st.error != null;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                bad ? Icons.error_outline : Icons.sensors,
+                size: 14,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  bad ? 'GPS error: ${st.error}' : parts.join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }

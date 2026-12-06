@@ -28,7 +28,14 @@ class PassengerHome extends StatelessWidget {
       user: user,
       title: 'Passenger Portal',
       photoUrl: photoUrl,
-      tabs: [
+      tabs: passengerTabs(user),
+    );
+  }
+}
+
+/// ROUND 27: the destinations as a plain function so tests can read the tab
+/// flags without building the pages (no Firestore, no Firebase).
+List<AppTab> passengerTabs(AppUser user) => [
         AppTab(
           label: 'Dashboard',
           icon: Icons.dashboard_outlined,
@@ -39,6 +46,11 @@ class PassengerHome extends StatelessWidget {
           label: 'Live Map',
           icon: Icons.map_outlined,
           selectedIcon: Icons.map,
+          // ROUND 25: this tab hosts the GoogleMap, so it opts out of the
+          // left/right swipe - otherwise every drag panned the page instead of
+          // the map and pinch-zoom never reached the map.
+          swipeAllowed: false,
+          fillWidth: true,
           builder: (_) => const TrackerTab(),
         ),
         AppTab(
@@ -61,7 +73,4 @@ class PassengerHome extends StatelessWidget {
           selectedIcon: Icons.settings,
           builder: (_) => SettingsTab(user: user),
         ),
-      ],
-    );
-  }
-}
+];

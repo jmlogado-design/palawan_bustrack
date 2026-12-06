@@ -51,3 +51,16 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+upload-keystore.jks
+
+# Project-specific
+*.zip
+tree-output.txt
+_backup_*/
+.firebase/
+*.jks
+*.keystore
+key.properties
+google-services.json
+android/local.properties
+*.backup_*

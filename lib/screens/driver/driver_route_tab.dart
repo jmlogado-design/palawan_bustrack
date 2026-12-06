@@ -41,6 +41,7 @@
 // then: flutter clean && flutter pub get
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../assets/bus_icon_png.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -52,9 +53,11 @@ import '../../models/bus_model.dart';
 import '../../models/passenger_ping.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
+import '../../services/location_service.dart';
 import '../../services/passenger_location_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/map_markers.dart';
 import '../../widgets/toast_helper.dart';
 
 class DriverRouteTab extends StatefulWidget {
@@ -105,9 +108,25 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
   List<PassengerPing> _waiting = const [];
   String? _selectedPingUid;
 
-  /// Distinct colour from the bus picture, so a passenger can never be mistaken
-  /// for the vehicle.
-  static final BitmapDescriptor _passengerIcon =
+  /// ROUND-16: the passenger card used to vanish ~0.2 s after it appeared,
+  /// because the ping stream re-emits and the selection was dropped the moment
+  /// the uid was missing from one single emission. The card now keeps its own
+  /// copy of the ping and stays until the crew closes it (or the passenger has
+  /// really been gone for [goneGrace]).
+  PassengerPing? _selectedPingSnapshot;
+  DateTime? _selectionLostAt;
+  static const Duration goneGrace = Duration(seconds: 25);
+
+  /// The phone's own last fix, mirrored by LocationService while live. Used so
+  /// this map follows the vehicle immediately instead of waiting for Firestore.
+  Position? _ownFix;
+
+  /// ROUND-14: a waiting passenger is drawn with the passenger picture from
+  /// assets/images/user_icon.png (shared with the passenger's own map through
+  /// lib/widgets/map_markers.dart). The rose pin is only the fallback for when
+  /// that picture cannot be loaded, so a passenger is never invisible.
+  BitmapDescriptor? _passengerIcon;
+  static final BitmapDescriptor _fallbackPassengerIcon =
       BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRose);
 
   /// Start (or restart) listening for the passengers of [busId].
@@ -122,12 +141,25 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
         if (!mounted) return;
         setState(() {
           _waiting = list;
-          // Drop the selection if that passenger stopped waiting.
-          if (_selectedPingUid != null &&
-              !list.any((p) => p.uid == _selectedPingUid)) {
-            _selectedPingUid = null;
+          final uid = _selectedPingUid;
+          if (uid == null) return;
+
+          final still = <PassengerPing>[];
+          for (final p in list) {
+            if (p.uid == uid) still.add(p);
+          }
+
+          if (still.isNotEmpty) {
+            // Refresh the details, keep the card open.
+            _selectedPingSnapshot = still.first;
+            _selectionLostAt = null;
+          } else {
+            // One emission without them is NOT a reason to close: the passenger
+            // may simply be between pings. Only close after a grace period.
+            _selectionLostAt ??= DateTime.now();
           }
         });
+        _closeIfGoneTooLong();
       },
       onError: (Object _) {
         // A failed query must never take the map down.
@@ -136,10 +168,45 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
     );
   }
 
+  /// Closes the card only when the passenger has been absent long enough.
+  void _closeIfGoneTooLong() {
+    final lostAt = _selectionLostAt;
+    if (lostAt == null || !mounted) return;
+    if (DateTime.now().difference(lostAt) < goneGrace) return;
+    setState(() {
+      _selectedPingUid = null;
+      _selectedPingSnapshot = null;
+      _selectionLostAt = null;
+    });
+  }
+
+  void _selectPassenger(PassengerPing p) {
+    setState(() {
+      _selectedPingUid = p.uid;
+      _selectedPingSnapshot = p;
+      _selectionLostAt = null;
+    });
+  }
+
+  void _clearPassenger() {
+    setState(() {
+      _selectedPingUid = null;
+      _selectedPingSnapshot = null;
+      _selectionLostAt = null;
+    });
+  }
+
   @override
   void dispose() {
     _pingSub?.cancel();
+    LocationService.liveFix.removeListener(_onOwnFix);
     super.dispose();
+  }
+
+  void _onOwnFix() {
+    final fix = LocationService.liveFix.value;
+    if (!mounted || fix == null) return;
+    setState(() => _ownFix = fix);
   }
 
   PassengerPing? get _selectedPing {
@@ -148,11 +215,13 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
     for (final p in _waiting) {
       if (p.uid == uid) return p;
     }
-    return null;
+    // Stream between emissions: keep showing the last known details instead of
+    // snapping the card shut.
+    return _selectedPingSnapshot;
   }
 
   Future<void> _markPickedUp(PassengerPing ping) async {
-    setState(() => _selectedPingUid = null);
+    _clearPassenger();
     await _pings.markPickedUp(uid: ping.uid, busId: ping.busId);
     if (!mounted) return;
     ToastHelper.show(context, '${ping.name} marked as picked up',
@@ -163,6 +232,15 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
   void initState() {
     super.initState();
     _checkLocationPermission();
+    _loadPassengerIcon();
+    _ownFix = LocationService.liveFix.value;
+    LocationService.liveFix.addListener(_onOwnFix);
+  }
+
+  Future<void> _loadPassengerIcon() async {
+    final icon = await MapMarkers.loadPassengerIcon();
+    if (!mounted || icon == null) return;
+    setState(() => _passengerIcon = icon);
   }
 
   /// Location permission drives the blue "my location" dot only. Nothing here
@@ -178,21 +256,33 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
     setState(() => _locationGranted = granted);
   }
 
-  /// The bus picture, built once from the bytes embedded in
-  /// lib/assets/bus_icon_png.dart (no pubspec entry needed).
-  static final BitmapDescriptor? _busIcon = buildBusMarkerIcon();
-
-  /// Google's built-in marker, tinted. No image asset is involved, so it can
-  /// never fail with "Unable to load asset".
-
-  static final BitmapDescriptor _effectiveBusIcon =
-      BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure);
+  /// The bus picture, shared with the passenger map (round 14).
+  BitmapDescriptor get _busIcon => MapMarkers.busIcon;
 
   /// A bus with no GPS fix yet is NOT at Puerto Princesa - see BusModel.hasLocation.
-  bool _hasUsableCoords(BusModel bus) => bus.hasLocation;
+  ///
+  /// ROUND-16: the crew's own phone counts as a fix too, so the marker appears
+  /// the instant Go Live publishes and then follows the phone even while the
+  /// Firestore document is still catching up.
+  bool _hasUsableCoords(BusModel bus) => bus.hasLocation || _ownFix != null;
 
-  /// Only ever called for a bus that has a fix.
-  LatLng _positionOf(BusModel bus) => LatLng(bus.lat, bus.lon);
+  /// Where to draw this bus. For the crew's own vehicle the live fix from this
+  /// phone wins over the (slightly older) Firestore value.
+  LatLng _positionOf(BusModel bus) {
+    final mine = _ownFix;
+    if (mine != null && bus.tripActive) {
+      return LatLng(mine.latitude, mine.longitude);
+    }
+    return LatLng(bus.lat, bus.lon);
+  }
+
+  /// Heading used for the rotated bus picture: the phone's own bearing when we
+  /// have it, otherwise whatever the document says.
+  double _headingOf(BusModel bus) {
+    final mine = _ownFix;
+    if (mine != null && bus.tripActive) return mine.heading;
+    return bus.heading;
+  }
 
   void _centerOnBus(BusModel bus) {
     final controller = _mapController;
@@ -251,20 +341,23 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
                 title: bus.plate,
                 snippet: '${bus.route} · ${bus.available}/${bus.capacity} seats',
               ),
-              // Live bus = YOUR bus picture; falls back to the coloured marker.
-              icon: _busIcon ?? _effectiveBusIcon,
-              // The bus picture points "up", so rotate it to the heading and lay
-              // it flat on the map like a real vehicle. Only when the picture
-              // actually loaded (the fallback pin must stay upright).
-              flat: _busIcon != null,
-              rotation: _busIcon != null ? bus.heading : 0,
+              // Live bus = YOUR bus picture - the same one the passenger sees.
+              icon: _busIcon,
+              // The picture points "up", so rotate it to the heading and lay it
+              // flat on the map like a real vehicle.
+              flat: true,
+              rotation: _headingOf(bus),
             ),
           // ---------------- waiting passengers ----------------
           for (final p in _waiting)
             Marker(
               markerId: MarkerId('pax-${p.uid}'),
               position: LatLng(p.lat, p.lon),
-              icon: _passengerIcon,
+              // Passenger picture; rose pin only as a fallback.
+              icon: _passengerIcon ?? _fallbackPassengerIcon,
+              // A person is not a vehicle: never flat, never rotated.
+              flat: false,
+              rotation: 0,
               infoWindow: InfoWindow(
                 title: p.name,
                 snippet: [
@@ -273,7 +366,7 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
                   if (bus != null && bus.hasLocation)
                     p.distanceLabelFrom(bus.lat, bus.lon),
                 ].join(' · '),
-                onTap: () => setState(() => _selectedPingUid = p.uid),
+                onTap: () => _selectPassenger(p),
               ),
             ),
         };
@@ -339,8 +432,7 @@ class _DriverRouteTabState extends State<DriverRouteTab> {
                       ? _PassengerCard(
                           ping: _selectedPing!,
                           bus: bus,
-                          onClose: () =>
-                              setState(() => _selectedPingUid = null),
+                          onClose: _clearPassenger,
                           onPickedUp: () => _markPickedUp(_selectedPing!),
                           onCenter: () {
                             final c = _mapController;
@@ -401,7 +493,7 @@ class _MapOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     return Positioned.fill(
       child: ColoredBox(
-        color: AppColors.surface,
+        color: AppColors.surfaceSolid,
         child: Center(child: child),
       ),
     );
@@ -421,19 +513,34 @@ class _StatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // ROUND 24: the crew never sees "signal weak" / "signal lost" either.
+    // If their own uplink goes quiet the chip keeps the bus icon and reports
+    // the last published speed and how long ago it went out.
     final isLive = bus.tripActive && !bus.isStale;
-    final isWeak = bus.tripActive && bus.isStale;
+    final isQuiet = bus.tripActive && bus.isStale;
+
+    final agoSeconds = bus.lastUpdated == null
+        ? null
+        : DateTime.now().difference(bus.lastUpdated!).inSeconds;
+    final ago = agoSeconds == null
+        ? null
+        : (agoSeconds < 60 ? '${agoSeconds}s ago' : '${agoSeconds ~/ 60}m ago');
+    final speed = bus.speed.round();
 
     final (color, icon, label) = isLive
-        ? (AppColors.success, Icons.directions_bus, 'Trip active')
-        : isWeak
-            ? (AppColors.warning, Icons.cloud_off, 'Signal weak')
+        ? (AppColors.success, Icons.directions_bus, 'Trip active · $speed km/h')
+        : isQuiet
+            ? (
+                AppColors.primary,
+                Icons.directions_bus,
+                'Last update ${ago ?? 'a while ago'} · $speed km/h'
+              )
             : (AppColors.textSecondary, Icons.pause_circle, 'Trip inactive');
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.surfaceSolid,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -538,7 +645,7 @@ class _DriverBusCard extends StatelessWidget {
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.surfaceSolid,
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
@@ -706,7 +813,7 @@ class _PassengerCard extends StatelessWidget {
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.surfaceSolid,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: _pink.withValues(alpha: 0.35)),
         boxShadow: [

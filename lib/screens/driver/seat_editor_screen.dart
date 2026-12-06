@@ -279,7 +279,7 @@ class _SeatEditorScreenState extends State<SeatEditorScreen> {
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
-                        color: AppColors.surface,
+                        color: Colors.white,
                         strokeWidth: 2,
                       ),
                     )

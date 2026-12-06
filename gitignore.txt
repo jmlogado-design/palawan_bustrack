@@ -1,0 +1,155 @@
+# ==========================================================================
+# Flutter / Dart
+# ==========================================================================
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+
+# Flutter-generated plugin registrant files
+**/generated_plugin_registrant.dart
+**/generated_plugin_registrant.h
+**/generated_plugin_registrant.cc
+**/generated_plugins.cmake
+
+# Coverage
+coverage/
+lcov.info
+*.lcov
+
+# Dart analyzer / build caches
+*.dill
+
+# Pubspec lock: KEEP for apps, ignore for libraries.
+# This is an application, so pubspec.lock is intentionally NOT ignored.
+
+# ==========================================================================
+# Android
+# ==========================================================================
+android/.gradle/
+android/captures/
+android/local.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+android/app/src/main/gen/
+android/.idea/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+.cxx/
+
+# Android signing — CREDENTIALS, never commit these
+*.jks
+*.keystore
+*.p12
+key.properties
+key.properties.*
+upload-keystore.jks
+*.pepk
+
+# Google services config (contains API keys / project config)
+google-services.json
+GoogleService-Info.plist
+
+# ==========================================================================
+# iOS / macOS (in case you add them)
+# ==========================================================================
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+ios/Runner/GeneratedPluginRegistrant.*
+**/Pods/
+**/.symlinks/
+**/Flutter/ephemeral/
+**/xcuserdata/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# ==========================================================================
+# Web
+# ==========================================================================
+web/build/
+**/web/build/
+
+# ==========================================================================
+# Firebase
+# ==========================================================================
+.firebase/
+.firebase/hosting.*.cache
+.firebaserc.local
+*-debug.log
+database-debug.log
+firestore-debug.log
+firebase-debug.log
+ui-debug.log
+.firebase/logs/
+
+# ==========================================================================
+# IDE / Editor
+# ==========================================================================
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+*.swp
+*.swo
+*~
+.atom/
+.history/
+*.sublime-workspace
+*.sublime-project
+.vscode/*
+
+# ==========================================================================
+# OS junk
+# ==========================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ==========================================================================
+# THIS PROJECT SPECIFICALLY
+# ==========================================================================
+
+# Build/release archives — belong in GitHub Releases, not in git history
+*.zip
+admin_web_release_*.zip
+*-release-*.zip
+tree-output.txt
+
+# Manual backup folders (git is the backup)
+_backup_*/
+backup_*/
+backup-*/
+
+# Loose backup files
+*.backup
+*.backup_*
+*.bak
+*.orig
+*_old.*
+*_copy.*
+
+# Notes / scratch files
+scratch*
+tmp/
+temp/
+*.tmp
+*.log

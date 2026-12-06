@@ -60,12 +60,12 @@ class _TicketCard extends StatelessWidget {
                 Row(
                   children: [
                     const Icon(Icons.directions_bus,
-                        color: AppColors.surface, size: 24),
+                        color: Colors.white, size: 24),
                     const SizedBox(width: 8),
                     const Text(
                       'Palawan BusTrack',
                       style: TextStyle(
-                        color: AppColors.surface,
+                        color: Colors.white,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
@@ -83,7 +83,7 @@ class _TicketCard extends StatelessWidget {
                       child: Text(
                         r.driverAccepted ? 'CONFIRMED' : 'PENDING',
                         style: const TextStyle(
-                          color: AppColors.surface,
+                          color: Colors.white,
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.5,
@@ -96,7 +96,7 @@ class _TicketCard extends StatelessWidget {
                 Text(
                   r.busPlate,
                   style: const TextStyle(
-                    color: AppColors.surface,
+                    color: Colors.white,
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
                   ),

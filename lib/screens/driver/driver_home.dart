@@ -24,7 +24,14 @@ class DriverHome extends StatelessWidget {
       user: user,
       title: 'Bus Personnel Portal',
       photoUrl: photoUrl,
-      tabs: [
+      tabs: driverTabs(user),
+    );
+  }
+}
+
+/// ROUND 27: the destinations as a plain function so tests can read the tab
+/// flags without building the pages (no Firestore, no Firebase).
+List<AppTab> driverTabs(AppUser user) => [
         AppTab(
           label: 'My Bus',
           icon: Icons.directions_bus_outlined,
@@ -47,6 +54,10 @@ class DriverHome extends StatelessWidget {
           label: 'Route',
           icon: Icons.route_outlined,
           selectedIcon: Icons.route,
+          // ROUND 25: hosts the GoogleMap - swipe off here, the map keeps the
+          // gestures (pan + pinch-zoom).
+          swipeAllowed: false,
+          fillWidth: true,
           builder: (_) => DriverRouteTab(user: user),
         ),
         AppTab(
@@ -55,7 +66,4 @@ class DriverHome extends StatelessWidget {
           selectedIcon: Icons.settings,
           builder: (_) => SettingsTab(user: user),
         ),
-      ],
-    );
-  }
-}
+];

@@ -26,7 +26,16 @@
 //   4. ADDS DWELL TIME for each stop the bus still has to make before the
 //      passenger's position — that is the bulk of the error on short hops.
 //   5. IS HONEST ABOUT STALENESS. Dead-reckons the bus along the road for a short
-//      silence, then degrades the answer ("signal lost") instead of pretending.
+//      silence: it FREEZES the last known answer instead of pretending.
+//
+// ROUND 24 - NO MORE "SIGNAL LOST".
+// When the crew's app or the passenger's app drops off the network, the card
+// keeps showing the last known speed, the last known position (the bus icon
+// stays where it was) and the last known ETA, plus how old that data is.
+// The numbers only move again when a new update actually arrives - i.e. when
+// both sides are online. Freezing starts at tuning.freezeAfterSeconds (30 s);
+// nothing is ever extrapolated past that, so the ETA cannot creep while the
+// connection is gone.
 //   6. RETURNS A STRUCTURED PREDICTION (EtaPrediction) with minutes, distance,
 //      status and a confidence score, plus the old helpers for compatibility.
 //
@@ -55,7 +64,10 @@ enum EtaStatus {
   /// The bus has already driven past the passenger.
   passed,
 
-  /// Telemetry is old; the answer is extrapolated and may drift.
+  /// Telemetry stopped arriving. ROUND 24: this is NOT an error state any
+  /// more - [EtaPrediction.minutes] is still the last known ETA (frozen), and
+  /// the UI shows it together with the age of the data instead of a
+  /// "signal lost" message.
   stale,
 
   /// No location has ever been received.
@@ -84,6 +96,7 @@ class EtaPrediction {
     this.confidence = 0,
     this.usedRoadGeometry = false,
     this.usedLiveSpeed = false,
+    this.frozen = false,
   });
 
   final EtaStatus status;
@@ -125,6 +138,14 @@ class EtaPrediction {
   /// True when the bus's own broadcast speed was usable.
   final bool usedLiveSpeed;
 
+  /// ROUND 24: true when no fresh update has arrived, so the numbers on screen
+  /// are the LAST KNOWN ones (frozen) rather than a live prediction. The ETA is
+  /// still in [minutes] - it is deliberately not thrown away.
+  final bool frozen;
+
+  /// Convenience inverse of [frozen] - both sides are online and data is flowing.
+  bool get isUpdating => !frozen;
+
   /// Whether [minutes] should be shown at all.
   bool get isUsable => minutes != null && status != EtaStatus.passed;
 
@@ -144,6 +165,7 @@ class EtaTuning {
     this.stopDwellSeconds = 45.0,
     this.freshSeconds = 45,
     this.deadReckonSeconds = 300,
+    this.freezeAfterSeconds = 30,
     this.maxPassedKm = 0.35,
     this.passengerOffRouteWarnKm = 0.30,
   });
@@ -163,8 +185,14 @@ class EtaTuning {
   /// Below this age a fix is considered fresh.
   final int freshSeconds;
 
-  /// Beyond this age we stop dead-reckoning and call the signal lost.
+  /// Upper bound for dead-reckoning (used by [EtaService.estimatedPosition] so a
+  /// marker never invents more than this many seconds of travel).
   final int deadReckonSeconds;
+
+  /// ROUND 24: a fix older than this is FROZEN. The ETA, the speed and the bus
+  /// icon stay on their last known values and the card reports how old the data
+  /// is; nothing is extrapolated any further. 30 s = two missed 15 s publishes.
+  final int freezeAfterSeconds;
 
   /// How far past the passenger (in km) still counts as "at your location"
   /// rather than "already passed".
@@ -198,6 +226,29 @@ class EtaService {
   static double _normalize360(double deg) => (deg % 360 + 360) % 360;
 
   /// Smallest angle between two bearings, in degrees.
+  /// Compass bearing from [fromKm] to [toKm] along the road, or null when the
+  /// two marks coincide (too short to measure).
+  static double? _bearingBetween(RouteGeometry geo, double fromKm, double toKm) {
+    if ((toKm - fromKm).abs() < 0.05) return null;
+    final a = geo.pointAtKm(fromKm);
+    final b = geo.pointAtKm(toKm);
+    return _bearingBetweenPoints(a, b);
+  }
+
+  static double? _bearingBetweenPoints(dynamic a, dynamic b) {
+    final lat1 = (a.latitude as num).toDouble();
+    final lon1 = (a.longitude as num).toDouble();
+    final lat2 = (b.latitude as num).toDouble();
+    final lon2 = (b.longitude as num).toDouble();
+    if (lat1 == lat2 && lon1 == lon2) return null;
+    const rad = math.pi / 180.0;
+    final dLon = (lon2 - lon1) * rad;
+    final y = math.sin(dLon) * math.cos(lat2 * rad);
+    final x = math.cos(lat1 * rad) * math.sin(lat2 * rad) -
+        math.sin(lat1 * rad) * math.cos(lat2 * rad) * math.cos(dLon);
+    return (math.atan2(y, x) / rad + 360) % 360;
+  }
+
   static double _angleDiff(double a, double b) {
     final d = (_normalize360(a) - _normalize360(b)).abs();
     return d > 180 ? 360 - d : d;
@@ -213,6 +264,10 @@ class EtaService {
   ///
   /// [direction] overrides route detection (pass `bus.routeName` when the bus
   /// document is ambiguous). [geometry] can be injected in tests.
+  /// The app's clock. Tests replace it so a rendered ETA is reproducible;
+  /// production never touches it.
+  static DateTime Function() clock = DateTime.now;
+
   static EtaPrediction predict({
     required BusModel bus,
     required LatLng passengerLocation,
@@ -221,7 +276,7 @@ class EtaService {
     EtaTuning tuning = EtaTuning.standard,
     DateTime? now,
   }) {
-    final at = now ?? DateTime.now();
+    final at = now ?? clock();
 
     if (!bus.tripActive) {
       return const EtaPrediction(
@@ -230,25 +285,25 @@ class EtaService {
       );
     }
     if (bus.lastUpdated == null) {
+      // ROUND 24: no position has EVER arrived. Still not an error message -
+      // the crew simply has not gone live yet.
       return const EtaPrediction(
         status: EtaStatus.noTelemetry,
-        label: 'No telemetry',
+        label: 'Waiting for the latest update',
       );
     }
 
     final staleSeconds = at.difference(bus.lastUpdated!).inSeconds;
-    // Clock skew: a fix "from the future" is untrustworthy, treat as stale.
+    // Clock skew: a fix "from the future" is untrustworthy, treat as old.
     final skew = staleSeconds < 0;
-    final ageSeconds = skew ? tuning.deadReckonSeconds + 1 : staleSeconds;
+    final ageSeconds = skew ? tuning.freezeAfterSeconds + 1 : staleSeconds;
 
-    if (ageSeconds > tuning.deadReckonSeconds) {
-      return EtaPrediction(
-        status: EtaStatus.stale,
-        label: 'Signal lost • Last seen ${_seenAgo(ageSeconds)}',
-        staleSeconds: ageSeconds,
-        confidence: 0.05,
-      );
-    }
+    // ROUND 24: no early exit any more. Past the freeze threshold the answer is
+    // still computed - from the position and speed as they were last reported -
+    // and flagged `frozen`. The UI shows it with "updated Nm ago".
+    final frozen = ageSeconds > tuning.freezeAfterSeconds;
+    final reckoningSeconds =
+        frozen ? 0 : math.min(ageSeconds, tuning.freezeAfterSeconds);
 
     final routeDirection = _resolveDirection(bus, direction);
     final geo = geometry ?? PalawanRoutes.geometryFor(routeDirection);
@@ -258,6 +313,7 @@ class EtaService {
         bus: bus,
         passengerLocation: passengerLocation,
         ageSeconds: ageSeconds,
+        frozen: frozen,
         tuning: tuning,
       );
     }
@@ -269,7 +325,8 @@ class EtaService {
       geo: geo,
       projection: busProjection,
       bus: bus,
-      ageSeconds: ageSeconds,
+      // 0 once frozen: the bus stops where it was last seen.
+      ageSeconds: reckoningSeconds,
       direction: routeDirection,
     );
 
@@ -323,7 +380,14 @@ class EtaService {
     final dwellMinutes = stopsAhead * tuning.stopDwellSeconds / 60.0;
     final minutes = (driveMinutes + dwellMinutes).round();
 
-    final status = minutes < 1 ? EtaStatus.arriving : EtaStatus.live;
+    // A frozen answer keeps the ETA it had, but is labelled as the last known
+    // one - never as "signal lost".
+    final status = frozen
+        ? EtaStatus.stale
+        : (minutes < 1 ? EtaStatus.arriving : EtaStatus.live);
+    final label = frozen
+        ? '${_formatLabel(minutes)} · ${_seenAgo(ageSeconds)}'
+        : _formatLabel(minutes);
     final confidence = _confidence(
       ageSeconds: ageSeconds,
       passengerOffsetKm: paxProjection.offsetKm,
@@ -333,7 +397,7 @@ class EtaService {
 
     return EtaPrediction(
       status: status,
-      label: _formatLabel(minutes),
+      label: label,
       minutes: minutes,
       remainingKm: math.max(0.0, remainingKm),
       passengerOffsetKm: paxProjection.offsetKm,
@@ -345,6 +409,7 @@ class EtaService {
       confidence: confidence,
       usedRoadGeometry: true,
       usedLiveSpeed: useLive,
+      frozen: frozen,
     );
   }
 
@@ -355,7 +420,12 @@ class EtaService {
   /// Public API kept identical to the old version.
   static LatLng estimatedPosition(BusModel bus, {required int staleSeconds}) {
     final raw = LatLng(bus.lat, bus.lon);
-    if (staleSeconds <= 2 || bus.speed < 1.0) return raw;
+    // ROUND 24: the icon stops where the bus was LAST SEEN. Past the freeze
+    // threshold we no longer slide it down the road, so a bus that went quiet
+    // keeps its icon and its position instead of drifting away on screen.
+    final s = math.min(staleSeconds, EtaTuning.standard.freezeAfterSeconds);
+    if (s <= 2 || bus.speed < 1.0) return raw;
+    final staleSecondsUsed = s;
 
     final geo = PalawanRoutes.geometryFor(_resolveDirection(bus, null));
     final speedKmh = bus.speed.clamp(0.0, 120.0);
@@ -369,14 +439,14 @@ class EtaService {
         busAlong: proj.alongKm,
         direction: _resolveDirection(bus, null),
       );
-      final travelledKm = speedKmh * staleSeconds / 3600.0;
+      final travelledKm = speedKmh * staleSecondsUsed / 3600.0;
       final capped = math.min(travelledKm, 3.0); // never invent more than 3 km
       final target = forward ? proj.alongKm + capped : proj.alongKm - capped;
       return geo.pointAtKm(target.clamp(0.0, geo.lengthKm));
     }
 
     // No geometry: fall back to bearing-based extrapolation (old behaviour).
-    return _bearingExtrapolation(bus, speedKmh, staleSeconds);
+    return _bearingExtrapolation(bus, speedKmh, staleSecondsUsed);
   }
 
   // -------------------------------------------------- backwards-compatible API
@@ -415,27 +485,76 @@ class EtaService {
     required double busAlong,
     required String direction,
   }) {
-    if (_isKnownDirection(direction)) {
-      return PalawanRoutes.isOutbound(direction);
-    }
+    final fromLabel = _outboundFromLabel(direction);
+    if (fromLabel != null) return fromLabel;
+
     if (bus.speed >= 5.0 && bus.heading != 0.0) {
-      // compare against the road tangent 500 m ahead, not the exact point
-      final ahead = math.min(busAlong + 0.5, geo.lengthKm);
-      final back = math.max(busAlong - 0.5, 0.0);
-      final toForward = _angleDiff(bus.heading, geo.bearingAtKm(ahead));
-      final toBackward = _angleDiff(bus.heading, geo.bearingAtKm(back) + 180);
+      // ROUND-18: compare against the road's overall bearing over a 4 km
+      // baseline around the bus, not the tangent 500 m ahead. On a coarse
+      // coastal polyline the local tangent can point 130 degrees off (measured
+      // at the Puerto Princesa terminus: 46 degrees where the road really runs
+      // 185), which flipped southbound buses to "already passed you".
+      final back = math.max(busAlong - 2.0, 0.0);
+      final ahead = math.min(busAlong + 2.0, geo.lengthKm);
+      final fwdBearing = _bearingBetween(geo, back, ahead);
+      if (fwdBearing == null) return true;
+      final toForward = _angleDiff(bus.heading, fwdBearing);
+      final toBackward = _angleDiff(bus.heading, fwdBearing + 180);
+      // Only flip the answer when the GPS heading is clearly on one side;
+      // otherwise trust the route (forward), as before.
+      if ((toBackward - toForward).abs() < 25.0) return true;
       return toForward <= toBackward;
     }
     return true;
   }
 
-  static bool _isKnownDirection(String d) =>
-      d == PalawanRoutes.ppcToBataraza ||
-          d == PalawanRoutes.batarazaToPpc ||
-          d == PalawanRoutes.ppcToRizal ||
-          d == PalawanRoutes.rizalToPpc ||
-          d == PalawanRoutes.ppcBataraza ||
-          d == PalawanRoutes.ppcRizal;
+  /// Works out the travel direction from whatever the bus document calls its
+  /// route, and returns null when it cannot tell.
+  ///
+  /// ROUND-18 - why this replaced an exact-string match:
+  /// the old check only accepted six literals ('PPC → Bataraza',
+  /// 'PPC - Bataraza', ...). Real bus documents carry the LONG names the admin
+  /// screen writes - "Puerto Princesa - Bataraza", "Puerto Princesa → Bataraza" -
+  /// which matched nothing, so every real bus fell through to the GPS-heading
+  /// guess. That guess reads the road tangent a few hundred metres ahead, which
+  /// near a polyline vertex points anywhere, and it then reported
+  /// "Bus already passed you" to passengers the bus was still 70 km from. This
+  /// normalises the label first (city name -> PPC) and reads the order of the
+  /// two ends, which cannot be noisy.
+  static bool? _outboundFromLabel(String raw) {
+    var d = raw.trim().toLowerCase();
+    if (d.isEmpty) return null;
+
+    // Normalise the terminal names so every spelling of the same corridor works.
+    d = d
+        .replaceAll('puerto princesa city', 'ppc')
+        .replaceAll('puerto princesa', 'ppc')
+        .replaceAll('princesa', 'ppc')
+        .replaceAll('bataraza', 'bataraza')
+        .replaceAll('rizal', 'rizal')
+        .replaceAll('\u2192', '>')
+        .replaceAll('->', '>')
+        .replaceAll(' to ', '>')
+        .replaceAll(' - ', '>')
+        .replaceAll('-', '>')
+        .replaceAll('_', '>');
+
+    final parts = d.split('>').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (parts.length >= 2) {
+      final from = parts.first;
+      final to = parts[1];
+      // Outbound = away from Puerto Princesa.
+      if (from.contains('ppc') && !to.contains('ppc')) return true;
+      if (to.contains('ppc') && !from.contains('ppc')) return false;
+      return null;
+    }
+
+    // A single end named, no direction: "Bataraza", "PPC", "Rizal".
+    if (d.contains('ppc') && !d.contains('bataraza') && !d.contains('rizal')) {
+      return null; // just the city - no direction implied
+    }
+    return null;
+  }
 
   /// How far down the road the bus is now, after allowing for a slightly old fix.
   static double _deadReckonAlongKm({
@@ -454,7 +573,7 @@ class EtaService {
     );
     final km = math.min(bus.speed * ageSeconds / 3600.0, 3.0);
     final target =
-    forward ? projection.alongKm + km : projection.alongKm - km;
+        forward ? projection.alongKm + km : projection.alongKm - km;
     return target.clamp(0.0, geo.lengthKm);
   }
 
@@ -510,17 +629,14 @@ class EtaService {
     required BusModel bus,
     required LatLng passengerLocation,
     required int ageSeconds,
+    required bool frozen,
     required EtaTuning tuning,
   }) {
-    if (ageSeconds > tuning.deadReckonSeconds) {
-      return EtaPrediction(
-        status: EtaStatus.stale,
-        label: 'Signal lost • Last seen ${_seenAgo(ageSeconds)}',
-        staleSeconds: ageSeconds,
-        confidence: 0.05,
-      );
-    }
-    final est = estimatedPosition(bus, staleSeconds: ageSeconds);
+    // ROUND 24: frozen data is still answered - from the last known spot.
+    final est = estimatedPosition(
+      bus,
+      staleSeconds: frozen ? 0 : math.min(ageSeconds, tuning.freezeAfterSeconds),
+    );
     final straightKm = distanceKm(
       est.latitude,
       est.longitude,
@@ -535,15 +651,20 @@ class EtaService {
         : tuning.cruiseSpeedKmh;
     final minutes = (roadKm / speed * 60).round();
     return EtaPrediction(
-      status: minutes < 1 ? EtaStatus.arriving : EtaStatus.approximate,
-      label: _formatLabel(minutes),
+      status: frozen
+          ? EtaStatus.stale
+          : (minutes < 1 ? EtaStatus.arriving : EtaStatus.approximate),
+      label: frozen
+          ? '${_formatLabel(minutes)} · ${_seenAgo(ageSeconds)}'
+          : _formatLabel(minutes),
       minutes: minutes,
       remainingKm: roadKm,
       speedKmh: speed,
       staleSeconds: ageSeconds,
-      confidence: 0.3,
+      confidence: frozen ? 0.2 : 0.3,
       usedRoadGeometry: false,
       usedLiveSpeed: useLive,
+      frozen: frozen,
     );
   }
 

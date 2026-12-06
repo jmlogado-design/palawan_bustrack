@@ -197,6 +197,123 @@ class PalawanRoutes {
     ],
   };
 
+  // ------------------------------------------------------- municipalities
+  /// Which municipality each stop belongs to.
+  ///
+  /// ROUND-19 - requested: "on the from/to barangays make it by municipality
+  /// category ... group the barangay into its municipality for easy navigation".
+  ///
+  /// IMPORTANT: this table only CLASSIFIES the barangays that already exist in
+  /// [barangaysByRoute]. No barangay was added, renamed or removed - the picker
+  /// offers exactly the same list as before, just under headings.
+  static const Map<String, String> municipalityOf = {
+    // Puerto Princesa City
+    'Irawan': 'Puerto Princesa City',
+    'Iwahig': 'Puerto Princesa City',
+    'Santa Lucia': 'Puerto Princesa City',
+    'Luzviminda': 'Puerto Princesa City',
+    'Barangay ng mga Mangingisda': 'Puerto Princesa City',
+    'Tagbarungis': 'Puerto Princesa City',
+    'Inagawan': 'Puerto Princesa City',
+    'Kamuning': 'Puerto Princesa City',
+    // Aborlan
+    'Isaub': 'Aborlan',
+    'Iraan': 'Aborlan',
+    'Sagpangan': 'Aborlan',
+    'Plaridel': 'Aborlan',
+    'Apo-Aporawan': 'Aborlan',
+    // Narra
+    'Sandoval': 'Narra',
+    'Tinagong Dagat': 'Narra',
+    'Malatgao': 'Narra',
+    'Estrella': 'Narra',
+    'Elvita': 'Narra',
+    'Antipuluan': 'Narra',
+    'Panacan 1': 'Narra',
+    'Panacan 2': 'Narra',
+    'Malinao': 'Narra',
+    'Caguisan': 'Narra',
+    'Narra': 'Narra',
+    'Princess Urduja (Batang Batang)': 'Narra',
+    'Bato Bato': 'Narra',
+    'Calategas': 'Narra',
+    'Aramaywan': 'Narra',
+    'Tacras': 'Narra',
+    'Burirao': 'Narra',
+    'Isumbo': 'Narra',
+    'Labog': 'Narra',
+    'Punang': 'Narra',
+    'Iraray': 'Narra',
+    'Carasanan': 'Narra',
+    'Pulot Shore': 'Narra',
+    'Pulot Center': 'Narra',
+    // Quezon
+    'Aboabo': 'Quezon',
+    'Pinaglabanan': 'Quezon',
+    'Alfonso XIII': 'Quezon',
+    'Panitian': 'Quezon',
+    // Rizal
+    'Sowangan': 'Rizal',
+    'Tagusao': 'Rizal',
+    'Calumpang': 'Rizal',
+    'Quinlogan': 'Rizal',
+    'Bunog': 'Rizal',
+    'Punta Baja': 'Rizal',
+    // Brooke's Point
+    'Ipilan': "Brooke's Point",
+    'Calasaguen': "Brooke's Point",
+    'Maasin': "Brooke's Point",
+    'Mambalot': "Brooke's Point",
+    'Barong-Barong': "Brooke's Point",
+    'Aribungos': "Brooke's Point",
+    'Pangobilian': "Brooke's Point",
+    'Tubtub': "Brooke's Point",
+    'Amas': "Brooke's Point",
+    'Oring-Oring': "Brooke's Point",
+    'Saraza': "Brooke's Point",
+    'Samarinana': "Brooke's Point",
+    'Salogon': "Brooke's Point",
+    'Malis': "Brooke's Point",
+    // Bataraza
+    'Inogbong': 'Bataraza',
+    'Marangas': 'Bataraza',
+    'Bono Bono': 'Bataraza',
+    'Malihud': 'Bataraza',
+    'Bulalacao': 'Bataraza',
+    'Tarusan': 'Bataraza',
+    'Culandanum': 'Bataraza',
+    'Ocayan': 'Bataraza',
+    'Rio Tuba': 'Bataraza',
+    'Taratak': 'Bataraza',
+    'Tumbiling': 'Bataraza',
+    'Sapa': 'Bataraza',
+    'Malitub': 'Bataraza',
+    'Tagnato': 'Bataraza',
+    'Tabud': 'Bataraza',
+    'Puring': 'Bataraza',
+    'Buliluyan': 'Bataraza',
+  };
+
+  /// Municipality of a stop. Anything not in the table lands in a clearly
+  /// labelled bucket instead of disappearing from the picker.
+  static String municipalityNameOf(String barangay) =>
+      municipalityOf[barangay] ?? 'Other stops';
+
+  /// The stops of [direction], grouped by municipality, in travel order.
+  ///
+  /// The municipality order follows the road (Puerto Princesa first on the
+  /// outbound trip), which is how a passenger actually thinks about the journey.
+  /// Every stop appears exactly once, under exactly one heading.
+  static Map<String, List<String>> barangaysByMunicipality(String direction) {
+    final grouped = <String, List<String>>{};
+    for (final b in orderedBarangays(direction)) {
+      final m = municipalityNameOf(b);
+      grouped.putIfAbsent(m, () => <String>[]);
+      if (!grouped[m]!.contains(b)) grouped[m]!.add(b);
+    }
+    return grouped;
+  }
+
   /// Stops in travel order for the given direction (reversed for return trips).
   static List<String> orderedBarangays(String direction) {
     final list = List<String>.from(barangaysByRoute[baseOf(direction)] ?? const []);

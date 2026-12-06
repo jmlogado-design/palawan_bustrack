@@ -167,6 +167,45 @@ class PassengerLocationService {
     }
   }
 
+  /// ROUND-38 — the crew's own view of who is waiting for [busId].
+  ///
+  /// Same query as [streamWaitingForBus], with one difference that matters to
+  /// the driver: [includeStale] keeps a ping whose phone stopped refreshing
+  /// (up to [maxAgeShown]) and lets the screen mark it as "not refreshing".
+  /// A passenger whose screen slept is still standing at that stop; hiding the
+  /// pin made the crew believe nobody was waiting at all.
+  static const Duration maxAgeShown = Duration(minutes: 30);
+
+  Stream<List<PassengerPing>> streamPingsForBus(
+    String busId, {
+    bool includeStale = false,
+  }) {
+    final id = busId.trim();
+    if (id.isEmpty) {
+      return const Stream<List<PassengerPing>>.empty();
+    }
+
+    return _db
+        .collection(collection)
+        .where('busId', isEqualTo: id)
+        .snapshots()
+        .map((snap) {
+      final now = DateTime.now();
+      final list = snap.docs
+          .where((d) => d.data() != null)
+          .map((d) => PassengerPing.fromMap(d.data()!))
+          .where((p) {
+        if (!p.isWaiting || !p.hasLocation) return false;
+        if (!p.isStaleAt(now)) return true;
+        if (!includeStale) return false;
+        // Keep it only while it is recent enough to still mean something.
+        return now.difference(p.updatedAt) <= maxAgeShown;
+      }).toList();
+      list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return list;
+    });
+  }
+
   /// Everything the personnel of [busId] is allowed to see, newest first.
   ///
   /// Only `waiting` pings that are still fresh are returned, so the map never

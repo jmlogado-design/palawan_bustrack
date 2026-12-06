@@ -18,6 +18,22 @@
 //   --dart-define=GOOGLE_WEB_CLIENT_ID=xxxx.apps.googleusercontent.com
 // or from <meta name="google-signin-client_id" content="xxxx"> in web/index.html
 // On Android nothing is needed in code: it comes from google-services.json.
+//
+// ---------------------------------------------------------------------------
+// ROUND 27 - THE DESKTOP BUILD IS THE ADMIN CONSOLE
+// ---------------------------------------------------------------------------
+// "flutter build web" produces the desktop build, and on that build:
+//   * ONLY admin accounts may sign in. A passenger or crew account is signed
+//     back out immediately, with a message saying which app to use instead
+//     (DesktopMode, lib/utils/desktop_mode.dart).
+//   * An email with no users/{uid} document is refused BEFORE a passenger
+//     profile could be created - the console never invents accounts.
+//   * The Google button and "Create New Account" are hidden: those two exist to
+//     make passenger accounts, and a web OAuth client is not part of this build.
+//   * The card shows an "ADMIN MONITORING CONSOLE" badge so nobody mistakes the
+//     desktop window for the phone app.
+// The Android build is completely unaffected: every branch below is behind
+// DesktopMode.isDesktopBuild (which is kIsWeb).
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -28,6 +44,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/user_model.dart';
 import '../utils/constants.dart';
+import '../utils/desktop_mode.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/loading_button.dart';
 import '../widgets/toast_helper.dart';
@@ -36,6 +53,8 @@ import 'change_password_screen.dart';
 import 'driver/driver_home.dart';
 import 'passenger/passenger_home.dart';
 import 'register_screen.dart';
+import 'settings/legal_screen.dart';
+import 'terms_gate_screen.dart';
 import 'verify_email_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -243,8 +262,22 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      var profile = await _fetchProfile(user.uid);
-      profile ??= await _createProfile(user: user, fallbackName: email);
+      final existing = await _fetchProfile(user.uid);
+
+      // ROUND 27: on the desktop build an unknown email must NOT get a
+      // passenger profile written for it - refuse before anything is created.
+      if (existing == null &&
+          DesktopMode.isDesktopBuild &&
+          DesktopMode.adminConsole) {
+        await _denyDesktop(
+          UserRole.passenger,
+          message: DesktopMode.noProfileMessage,
+        );
+        return;
+      }
+
+      final profile =
+          existing ?? await _createProfile(user: user, fallbackName: email);
 
       if (!mounted) return;
       _routeToHome(profile);
@@ -426,14 +459,69 @@ class _LoginScreenState extends State<LoginScreen> {
   // =====================================================================
   // NAVIGATION
   // =====================================================================
-  void _routeToHome(AppUser user) {
-    final Widget target = switch (user.role) {
-      UserRole.admin => AdminHome(user: user),
-      UserRole.driver => DriverHome(user: user),
-      UserRole.passenger => PassengerHome(user: user),
-    };
+  Widget _homeFor(AppUser user) => switch (user.role) {
+        UserRole.admin => AdminHome(user: user),
+        UserRole.driver => DriverHome(user: user),
+        UserRole.passenger => PassengerHome(user: user),
+      };
+
+  /// ROUND 27: sign a non-admin account straight back out of the desktop build
+  /// and explain which app it should be using. Also used when the email has no
+  /// admin profile at all.
+  Future<void> _denyDesktop(UserRole role, {String? message}) async {
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {
+      // Already signed out - nothing to undo.
+    }
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _googleLoading = false;
+      _checkingSession = false;
+    });
+    ToastHelper.show(
+      context,
+      message ?? DesktopMode.deniedMessage(role),
+      type: ToastType.error,
+    );
+  }
+
+  /// ROUND-16: "agree on terms and conditions on login and apply the privacy".
+  ///
+  /// The portal is only opened once this ACCOUNT has accepted the terms and the
+  /// privacy policy. Acceptance is stored per account (see legal_screen.dart), so
+  /// on the shared phone each of the six staff accounts agrees once, and a
+  /// returning account goes straight in.
+  Future<void> _routeToHome(AppUser user) async {
+    // ROUND 27: the desktop (web) build is the admin monitoring console only.
+    if (!DesktopMode.allowsRole(user.role)) {
+      await _denyDesktop(user.role);
+      return;
+    }
+
+    bool accepted = false;
+    try {
+      accepted = await termsAcceptedFor(user.uid);
+    } catch (_) {
+      accepted = false;
+    }
+    if (!mounted) return;
+
+    if (accepted) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => _homeFor(user)),
+      );
+      return;
+    }
+
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => target),
+      MaterialPageRoute(
+        builder: (_) => TermsGateScreen(
+          user: user,
+          continueTo: (_) => _homeFor(user),
+        ),
+      ),
     );
   }
 
@@ -514,6 +602,39 @@ class _LoginScreenState extends State<LoginScreen> {
                         fontSize: 12,
                       ),
                     ),
+                    // ROUND 27: make it impossible to mistake the desktop
+                    // console for the phone app.
+                    if (DesktopMode.isDesktopBuild) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.desktop_windows_outlined,
+                                size: 15, color: AppColors.textSecondary),
+                            SizedBox(width: 6),
+                            Text(
+                              'ADMIN MONITORING CONSOLE',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 28),
 
                     // ---------- Email ----------
@@ -623,6 +744,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
 
+                    if (!DesktopMode.isDesktopBuild) ...[
                     Row(
                       children: [
                         const Expanded(child: Divider(color: AppColors.divider)),
@@ -703,22 +825,25 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ),
+                    ],
 
                     const SizedBox(height: 4),
                     // Phone-number sign-in was removed on request. Email/password
                     // and Google are the only ways in.
 
-                    TextButton(
-                      onPressed: isBusy
-                          ? null
-                          : () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const RegisterScreen(),
+                    // ROUND 27: no self-registration on the admin console.
+                    if (!DesktopMode.isDesktopBuild)
+                      TextButton(
+                        onPressed: isBusy
+                            ? null
+                            : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const RegisterScreen(),
+                                  ),
                                 ),
-                              ),
-                      child: const Text('Create New Account'),
-                    ),
+                        child: const Text('Create New Account'),
+                      ),
                     TextButton(
                       onPressed: isBusy
                           ? null
