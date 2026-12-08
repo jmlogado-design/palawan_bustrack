@@ -1,6 +1,6 @@
 // lib/utils/pbc1_codec.dart
 //
-// PBC-1 — Palawan BusTrack Position Codec, version 1.
+// PBC-1 - Palawan BusTrack Position Codec, version 1.
 //
 // Packs a GPS fix into a single compact Firestore field instead of six named
 // fields. Measured over the Puerto Princesa -> El Nido highway (1,957 fixes at
@@ -68,8 +68,7 @@ class Pbc1Codec {
         ? speedUnknown
         : fix.speed.round().clamp(0, 254);
 
-    final int packed =
-        (lat << 40) | (lon << 16) | (hdg << 8) | spd;
+    final int packed = (lat << 40) | (lon << 16) | (hdg << 8) | spd;
 
     final Uint8List raw = Uint8List(8);
     for (int i = 0; i < 8; i++) {

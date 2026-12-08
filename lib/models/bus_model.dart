@@ -1,5 +1,6 @@
 import 'bus_type.dart';
 import 'seat_map.dart';
+import '../utils/pbc1_codec.dart';
 
 class BusModel {
   final String id;
@@ -104,11 +105,11 @@ class BusModel {
       plate: m['plate'] ?? '',
       route: m['route'] ?? '',
       routeName: m['routeName'] ?? '',
-      lat: (m['lat'] as num?)?.toDouble() ?? 9.7392,
-      lon: (m['lon'] as num?)?.toDouble() ?? 118.7353,
+      lat: _tryDecodeToken(m)?.lat ?? (m['lat'] as num?)?.toDouble() ?? 9.7392,
+      lon: _tryDecodeToken(m)?.lon ?? (m['lon'] as num?)?.toDouble() ?? 118.7353,
       hasFix: _detectFix(m),
-      speed: (m['speed'] ?? 0).toDouble(),
-      heading: (m['heading'] ?? 0).toDouble(),
+      speed: (_tryDecodeToken(m)?.speed ?? (m['speed'] ?? 0)).toDouble(),
+      heading: (_tryDecodeToken(m)?.heading ?? (m['heading'] ?? 0)).toDouble(),
       capacity: m['capacity'] ?? type.totalSeats,
       available: m['available'] ?? type.totalSeats,
       driverUsername: m['driverUsername'] ?? '',
@@ -185,6 +186,13 @@ class BusModel {
   /// trusted if it has the stamp, or if its coordinates are anything other
   /// than the placeholder pair.
   static bool _detectFix(Map<String, dynamic> m) {
+    // A PBC-1 token is only ever written for a fix that passed the publish
+    // gate, so it is itself proof of a real position. Without this line a
+    // token-only document is judged to have no fix and the bus is not drawn
+    // on any map.
+    final token = m['p'];
+    if (token is String && _looksLikePbc1(token)) return true;
+
     final rawLat = m['lat'];
     final rawLon = m['lon'];
     if (rawLat is! num || rawLon is! num) return false;
@@ -203,6 +211,21 @@ class BusModel {
     }
     return driverUsername.trim().isNotEmpty &&
         driverUsername.trim() == username.trim();
+  }
+
+  /// Cheap structural check so a corrupt `p` cannot claim a fix.
+  static bool _looksLikePbc1(String token) => token.length == 11;
+
+  /// Decode the token if present; null when absent or malformed.
+  static Pbc1Fix? _tryDecodeToken(Map<String, dynamic> m) {
+    final raw = m['p'];
+    if (raw is! String || raw.isEmpty) return null;
+    try {
+      return Pbc1Codec.decode(raw);
+    } on FormatException {
+      // A corrupt token must never blank a bus that still has lat/lon.
+      return null;
+    }
   }
 
   /// True only when the bus has a fix AND the numbers are physically valid.

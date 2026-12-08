@@ -8,6 +8,7 @@ import '../models/reservation_model.dart';
 import '../models/pickup_model.dart';
 import '../models/user_model.dart';
 import '../models/seat_map.dart';
+import '../utils/pbc1_codec.dart';
 
 class FirestoreService {
   static final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -33,7 +34,7 @@ class FirestoreService {
 
   Future<void> updateUserStrikes(String uid, int strikes) async {
     await _db.collection('users').doc(uid).update({'strikes': strikes});
-    await _log('Strikes updated for user $uid → $strikes');
+    await _log('Strikes updated for user $uid â†’ $strikes');
   }
 
   Future<void> deleteUser(String uid) async {
@@ -211,6 +212,26 @@ class FirestoreService {
     if (lat.abs() > 90 || lon.abs() > 180) return;
     if (lat.isNaN || lon.isNaN) return;
 
+    // PBC-1 token, written ALONGSIDE the named fields during rollout.
+    //
+    // Older installations read lat/lon/heading/speed directly and cannot
+    // interpret the token, so the named fields must stay until every driver
+    // has updated the application. See PBC-1 merge stage 5.
+    //
+    // A fix the codec refuses (e.g. outside the encodable hemisphere) simply
+    // omits the token; the named fields still carry the position.
+    String? token;
+    try {
+      token = Pbc1Codec.encode(Pbc1Fix(
+        lat: lat,
+        lon: lon,
+        heading: heading ?? 0.0,
+        speed: speed ?? 0.0,
+      ));
+    } on FormatException catch (e) {
+      debugPrint('PBC-1: token omitted for $busId: $e');
+    }
+
     await _db.collection('buses').doc(busId).update({
       'lat': lat,
       'lon': lon,
@@ -220,6 +241,7 @@ class FirestoreService {
       'heading': heading ?? 0.0,
       'speed': speed ?? 0.0,
       'lastUpdated': DateTime.now().toIso8601String(),
+      if (token != null) 'p': token,
     });
   }
 
@@ -322,7 +344,7 @@ class FirestoreService {
         s.docs.map((d) => ReservationModel.fromMap(d.data())).toList());
   }
 
-  /// ROUND-38 — index-free reservations stream for the crew's Bookings tab.
+  /// ROUND-38 â€” index-free reservations stream for the crew's Bookings tab.
   ///
   /// [streamReservationsForBus] asks Firestore for
   ///     where busId == X  AND  cancelled == false  ORDER BY timestamp DESC
@@ -380,7 +402,7 @@ class FirestoreService {
         // 1. Verify seats are actually free inside the transaction
         for (final seat in r.seatNumbers) {
           if ((seatMap[seat] ?? '').isNotEmpty) {
-            debugPrint('🔴 [BOOK] Collision! Seat $seat already taken');
+            debugPrint('ðŸ”´ [BOOK] Collision! Seat $seat already taken');
             return false; // Collision! Someone else grabbed it.
           }
         }
@@ -416,8 +438,8 @@ class FirestoreService {
         return true;
       });
     } catch (e, stack) {
-      debugPrint('🔴 [BOOK] FAILED: $e');
-      debugPrint('🔴 [BOOK] Stack: $stack');
+      debugPrint('ðŸ”´ [BOOK] FAILED: $e');
+      debugPrint('ðŸ”´ [BOOK] Stack: $stack');
       return false;
     }
   }
@@ -498,7 +520,7 @@ class FirestoreService {
     });
 
     await _log(
-        'Booking declined by driver — seats freed: ${seatNumbers.join(", ")}');
+        'Booking declined by driver â€” seats freed: ${seatNumbers.join(", ")}');
   }
 
   // ==================== SEAT MANAGEMENT HELPERS ====================
@@ -600,7 +622,7 @@ class FirestoreService {
 
   Future<void> updatePickupStatus(String id, String status) async {
     await _db.collection('pickups').doc(id).update({'status': status});
-    await _log('Pickup $id → $status');
+    await _log('Pickup $id â†’ $status');
   }
 
   // ==================== ACTIVITY LOGS ====================
